@@ -13,7 +13,16 @@
       <h1>🏅 Achievements</h1>
       <p class="eyebrow">THURSDAY NIGHT · HALL OF FAME</p>
     </div>
-    <button id="menuBtn">☰</button>
+    <div class="header-actions">
+      <div class="season-dropdown">
+        <button class="season-pill" id="seasonPillBtn" onclick="toggleSeasonDropdown(event)">
+          <span id="seasonPillLabel">SEASON</span>
+          <span class="switch-icon" id="seasonPillIcon">⌄</span>
+        </button>
+        <div id="seasonDropdownMenu" class="location-options season-dropdown-menu hidden"></div>
+      </div>
+      <button id="menuBtn">☰</button>
+    </div>
   </header>
 
   <main id="achievements">
