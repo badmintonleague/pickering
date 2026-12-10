@@ -327,7 +327,7 @@ function buildWeeklyTrend(tournaments, season) {
   return { weeks, players };
 }
 
-let WEEKLY_MODE = "cumulative"; // "cumulative" | "week"
+let WEEKLY_MODE = "week"; // "week" (default) | "cumulative"
 
 function setWeeklyMode(mode) {
   WEEKLY_MODE = mode;
@@ -415,8 +415,8 @@ async function renderWeekly() {
 
   leaderboardEl.innerHTML = `
     <div class="weekly-mode">
-      <button class="pill ${isCum ? "active" : ""}" onclick="setWeeklyMode('cumulative')">SEASON TO DATE</button>
       <button class="pill ${!isCum ? "active" : ""}" onclick="setWeeklyMode('week')">THAT WEEK</button>
+      <button class="pill ${isCum ? "active" : ""}" onclick="setWeeklyMode('cumulative')">SEASON TO DATE</button>
     </div>
     <div class="weekly-scroll">
       <table class="weekly-table">
