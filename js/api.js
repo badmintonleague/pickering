@@ -29,3 +29,21 @@ async function apiPost(payload) {
   });
   return res.json();
 }
+
+
+/* Shared: does this tournament belong to the given season? */
+function tournamentInSeason(t, season) {
+  // Prefer the explicit seasonId on the tournament when the API provides it
+  if (t.seasonId !== undefined && t.seasonId !== null && t.seasonId !== "") {
+    return Number(t.seasonId) === Number(season.seasonId);
+  }
+
+  // Fallback: season date range
+  const ts = new Date(t.date).getTime();
+  const start = new Date(season.startDate).getTime();
+  const end = new Date(season.endDate).getTime();
+  if (isNaN(ts)) return false;
+  if (!isNaN(start) && ts < start) return false;
+  if (!isNaN(end) && ts > end + 24 * 60 * 60 * 1000 - 1) return false;
+  return true;
+}
