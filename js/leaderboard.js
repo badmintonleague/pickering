@@ -327,49 +327,19 @@ function buildWeeklyTrend(tournaments, season) {
   return { weeks, players };
 }
 
-function sparklineHtml(cells) {
-  const pts = cells
-    .map((c, i) => (c ? { i, pct: c.pct } : null))
-    .filter(Boolean);
+let WEEKLY_MODE = "cumulative"; // "cumulative" | "week"
 
-  if (!pts.length) return "";
-
-  const n = cells.length;
-  const xPct = i => (n === 1 ? 50 : (i / (n - 1)) * 100);
-  const yPct = v => 100 - v * 100; // 0–100% scale, top = 100% win
-
-  const polyline = pts.length > 1
-    ? `<polyline fill="none" stroke="var(--ink-dim)" stroke-width="1.5"
-         stroke-linejoin="round" stroke-linecap="round"
-         vector-effect="non-scaling-stroke"
-         points="${pts.map(p => `${xPct(p.i)},${yPct(p.pct)}`).join(" ")}" />`
-    : "";
-
-  const last = pts[pts.length - 1];
-  const prev = pts.length > 1 ? pts[pts.length - 2] : null;
-  const tone = !prev || last.pct === prev.pct ? "" : last.pct > prev.pct ? "up" : "down";
-
-  return `
-    <div class="spark">
-      <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
-        <line x1="0" y1="50" x2="100" y2="50" class="spark-mid" vector-effect="non-scaling-stroke" />
-        ${polyline}
-      </svg>
-      <span class="spark-dot ${tone}" style="left:${xPct(last.i)}%; top:${yPct(last.pct)}%"></span>
-    </div>
-  `;
+function setWeeklyMode(mode) {
+  WEEKLY_MODE = mode;
+  renderWeekly();
 }
 
-function weeklyDelta(cells) {
-  const pts = cells.filter(Boolean);
-  if (pts.length < 2) return { text: "—", cls: "rank-same" };
-
-  const diff = (pts[pts.length - 1].pct - pts[pts.length - 2].pct) * 100;
-  if (Math.abs(diff) < 0.05) return { text: "—", cls: "rank-same" };
-
-  return diff > 0
-    ? { text: `▲ ${diff.toFixed(1)}`, cls: "rank-up" }
-    : { text: `▼ ${Math.abs(diff).toFixed(1)}`, cls: "rank-down" };
+function heatStyle(pct) {
+  // green above 50%, red below; stronger colour the further from 50%
+  const strength = Math.min(1, Math.abs(pct - 0.5) * 2);
+  const alpha = (0.14 + strength * 0.5).toFixed(2);
+  const rgb = pct >= 0.5 ? "53,201,141" : "239,106,95";
+  return `background:rgba(${rgb},${alpha})`;
 }
 
 async function renderWeekly() {
@@ -401,8 +371,6 @@ async function renderWeekly() {
     return;
   }
 
-  leaderboardEl.innerHTML = "";
-
   // Same ordering as Standings
   const ordered = STATS.slice().sort((a, b) =>
     (b.winPct - a.winPct) ||
@@ -410,44 +378,60 @@ async function renderWeekly() {
     (b.wins - a.wins)
   );
 
-  ordered.forEach((p, i) => {
+  const fmtDate = d => d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  const isCum = WEEKLY_MODE === "cumulative";
+
+  const head = weeks.map(w =>
+    `<th><span class="wk-h">${w.label}</span><span class="wk-d">${fmtDate(w.date)}</span></th>`
+  ).join("");
+
+  const body = ordered.map((p, i) => {
     const cells = players[p.playerId];
-    if (!cells) return;
+    if (!cells) return "";
 
     const name = PLAYERS[p.playerId] || `Player ${p.playerId}`;
-    const current = [...cells].reverse().find(Boolean);
-    const delta = weeklyDelta(cells);
     const medal = i === 0 ? "gold" : i === 1 ? "silver" : i === 2 ? "bronze" : "";
+    const current = [...cells].reverse().find(Boolean);
 
-    const detail = weeks.map((w, wi) => {
-      const c = cells[wi];
-      if (!c) return `<div class="wk-chip dim"><span class="wk-label">${w.label}</span><span class="wk-val">—</span></div>`;
-      return `
-        <div class="wk-chip ${c.played ? "" : "dim"}">
-          <span class="wk-label">${w.label}</span>
-          <span class="wk-val">${(c.pct * 100).toFixed(0)}%</span>
-          <span class="wk-rec">${c.played ? `${c.w}–${c.l}` : "—"}</span>
-        </div>`;
+    const tds = cells.map(c => {
+      if (!c) return `<td class="empty">·</td>`;
+
+      if (isCum) {
+        return `<td style="${heatStyle(c.pct)}" class="${c.played ? "" : "carry"}">${(c.pct * 100).toFixed(0)}</td>`;
+      }
+
+      if (!c.played) return `<td class="empty">–</td>`;
+      const wp = c.w / (c.w + c.l);
+      return `<td style="${heatStyle(wp)}">${(wp * 100).toFixed(0)}<span class="wk-rec">${c.w}–${c.l}</span></td>`;
     }).join("");
 
-    const row = document.createElement("div");
-    row.className = "row weekly-row";
-    row.innerHTML = `
-      <div class="badge ${medal}">${i + 1}</div>
-      <div class="row-main">
-        <div class="row-top">
-          <div class="name-wrap"><span class="name">${name}</span></div>
-          <span class="weekly-pct">${(current.pct * 100).toFixed(1)}%</span>
-          <span class="rank-change ${delta.cls} weekly-delta">${delta.text}</span>
-        </div>
-        ${sparklineHtml(cells)}
-        <div class="wk-detail hidden">${detail}</div>
-      </div>
-    `;
+    return `
+      <tr>
+        <td class="sticky-name"><span class="mini-rank ${medal}">${i + 1}</span><span class="tn">${name}</span></td>
+        ${tds}
+        <td class="season-col" style="${heatStyle(current.pct)}">${(current.pct * 100).toFixed(0)}</td>
+      </tr>`;
+  }).join("");
 
-    row.onclick = () => row.querySelector(".wk-detail").classList.toggle("hidden");
-    leaderboardEl.appendChild(row);
-  });
+  leaderboardEl.innerHTML = `
+    <div class="weekly-mode">
+      <button class="pill ${isCum ? "active" : ""}" onclick="setWeeklyMode('cumulative')">SEASON TO DATE</button>
+      <button class="pill ${!isCum ? "active" : ""}" onclick="setWeeklyMode('week')">THAT WEEK</button>
+    </div>
+    <div class="weekly-scroll">
+      <table class="weekly-table">
+        <thead><tr><th class="sticky-name">PLAYER</th>${head}<th class="season-col"><span class="wk-h">SEASON</span></th></tr></thead>
+        <tbody>${body}</tbody>
+      </table>
+    </div>
+    <p class="weekly-note">${isCum
+      ? "Win % through each week. Faded = didn't play that week."
+      : "Win % in that week's games only, with W–L underneath."}</p>
+  `;
+
+  // Open scrolled to the latest weeks
+  const scroller = leaderboardEl.querySelector(".weekly-scroll");
+  if (scroller) scroller.scrollLeft = scroller.scrollWidth;
 }
 
 /********************

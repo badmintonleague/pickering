@@ -1036,101 +1036,140 @@ input[type="checkbox"] {
   display: none;
 }
 
-.weekly-row {
-  align-items: flex-start;
-}
-
-.weekly-row .badge {
-  margin-top: 2px;
-}
-
-.weekly-pct {
-  font-family: 'JetBrains Mono', monospace;
-  font-size: 15px;
-  font-weight: 700;
-  color: var(--ink);
-}
-
-.weekly-delta {
-  float: none;
-  min-width: 52px;
-  text-align: right;
-  margin-left: 0;
-}
-
-.spark {
-  position: relative;
-  height: 34px;
-  margin-top: 8px;
-}
-
-.spark svg {
-  width: 100%;
-  height: 100%;
-  overflow: visible;
-}
-
-.spark-mid {
-  stroke: var(--court-line);
-  stroke-width: 1;
-  stroke-dasharray: 3 3;
-}
-
-.spark-dot {
-  position: absolute;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--ink-dim);
-  transform: translate(-50%, -50%);
-}
-
-.spark-dot.up { background: var(--win-green); }
-.spark-dot.down { background: var(--loss-red); }
-
-.wk-detail {
+.weekly-mode {
   display: flex;
-  flex-wrap: wrap;
   gap: 8px;
-  margin-top: 10px;
-  padding-top: 10px;
-  border-top: 1px solid var(--court-line);
+  margin-bottom: 12px;
 }
 
-.wk-detail.hidden {
-  display: none;
-}
-
-.wk-chip {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  min-width: 44px;
-  padding: 6px 8px;
-  border-radius: 8px;
-  background: var(--court-surface-2);
+.pill {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 10.5px;
+  letter-spacing: 0.05em;
+  font-weight: 700;
+  padding: 6px 10px;
+  border-radius: 999px;
   border: 1px solid var(--court-line);
+  background: var(--court-surface);
+  color: var(--ink-dim);
+  cursor: pointer;
 }
 
-.wk-chip.dim {
+.pill.active {
+  background: var(--court-surface-2);
+  color: var(--gold);
+  border-color: var(--gold);
+}
+
+.weekly-scroll {
+  overflow-x: auto;
+  border: 1px solid var(--court-line);
+  border-radius: 14px;
+  background: var(--court-surface);
+  -webkit-overflow-scrolling: touch;
+}
+
+.weekly-table {
+  border-collapse: separate;
+  border-spacing: 0;
+  width: 100%;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 12.5px;
+}
+
+.weekly-table th,
+.weekly-table td {
+  padding: 9px 6px;
+  text-align: center;
+  min-width: 44px;
+  border-bottom: 1px solid var(--court-line);
+  color: var(--ink);
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.weekly-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.weekly-table th {
+  font-weight: 500;
+  color: var(--ink-faint);
+  background: var(--court-surface);
+  padding: 8px 6px;
+}
+
+.wk-h {
+  display: block;
+  font-size: 10px;
+  letter-spacing: 0.06em;
+}
+
+.wk-d {
+  display: block;
+  font-size: 9px;
+  color: var(--ink-faint);
+  font-weight: 400;
+}
+
+.weekly-table .sticky-name {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  text-align: left;
+  min-width: 112px;
+  background: var(--court-surface);
+  border-right: 1px solid var(--court-line);
+  font-family: 'Oswald', sans-serif;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.weekly-table .sticky-name .tn {
+  vertical-align: middle;
+}
+
+.mini-rank {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  margin-right: 8px;
+  border-radius: 50%;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 10px;
+  background: var(--court-surface-2);
+  color: var(--ink-dim);
+  vertical-align: middle;
+}
+
+.mini-rank.gold { background: var(--gold); color: var(--gold-text); }
+.mini-rank.silver { background: var(--silver); color: var(--silver-text); }
+.mini-rank.bronze { background: var(--bronze); color: var(--bronze-text); }
+
+.weekly-table td.empty {
+  color: var(--ink-faint);
+  font-weight: 400;
+}
+
+.weekly-table td.carry {
   opacity: 0.45;
 }
 
-.wk-label {
-  font-size: 9.5px;
-  letter-spacing: 0.06em;
-  color: var(--ink-faint);
-}
-
-.wk-val {
-  font-family: 'JetBrains Mono', monospace;
-  font-size: 13px;
-  font-weight: 700;
-  color: var(--ink);
+.weekly-table .season-col {
+  border-left: 1px solid var(--court-line);
 }
 
 .wk-rec {
-  font-family: 'JetBrains Mono', monospace;
-  font-size: 10px;
+  display: block;
+  font-size: 9px;
+  font-weight: 400;
   color: var(--ink-dim);
+}
+
+.weekly-note {
+  font-size: 11px;
+  color: var(--ink-faint);
+  margin: 10px 2px 0;
 }
