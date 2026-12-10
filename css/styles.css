@@ -1022,3 +1022,115 @@ input[type="checkbox"] {
   font-size: 10.5px;
   color: var(--ink-faint);
 }
+
+
+/* ---------- WEEKLY WIN % VIEW (season only) ---------- */
+
+.view-toggle {
+  display: flex;
+  gap: 10px;
+  padding: 12px 16px 0;
+}
+
+.view-toggle.hidden {
+  display: none;
+}
+
+.weekly-row {
+  align-items: flex-start;
+}
+
+.weekly-row .badge {
+  margin-top: 2px;
+}
+
+.weekly-pct {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.weekly-delta {
+  float: none;
+  min-width: 52px;
+  text-align: right;
+  margin-left: 0;
+}
+
+.spark {
+  position: relative;
+  height: 34px;
+  margin-top: 8px;
+}
+
+.spark svg {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.spark-mid {
+  stroke: var(--court-line);
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
+}
+
+.spark-dot {
+  position: absolute;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--ink-dim);
+  transform: translate(-50%, -50%);
+}
+
+.spark-dot.up { background: var(--win-green); }
+.spark-dot.down { background: var(--loss-red); }
+
+.wk-detail {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--court-line);
+}
+
+.wk-detail.hidden {
+  display: none;
+}
+
+.wk-chip {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 44px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: var(--court-surface-2);
+  border: 1px solid var(--court-line);
+}
+
+.wk-chip.dim {
+  opacity: 0.45;
+}
+
+.wk-label {
+  font-size: 9.5px;
+  letter-spacing: 0.06em;
+  color: var(--ink-faint);
+}
+
+.wk-val {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.wk-rec {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 10px;
+  color: var(--ink-dim);
+}
