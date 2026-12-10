@@ -1022,3 +1022,154 @@ input[type="checkbox"] {
   font-size: 10.5px;
   color: var(--ink-faint);
 }
+
+
+/* ---------- WEEKLY WIN % VIEW (season only) ---------- */
+
+.view-toggle {
+  display: flex;
+  gap: 10px;
+  padding: 12px 16px 0;
+}
+
+.view-toggle.hidden {
+  display: none;
+}
+
+.weekly-mode {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.pill {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 10.5px;
+  letter-spacing: 0.05em;
+  font-weight: 700;
+  padding: 6px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--court-line);
+  background: var(--court-surface);
+  color: var(--ink-dim);
+  cursor: pointer;
+}
+
+.pill.active {
+  background: var(--court-surface-2);
+  color: var(--gold);
+  border-color: var(--gold);
+}
+
+.weekly-scroll {
+  overflow-x: auto;
+  border: 1px solid var(--court-line);
+  border-radius: 14px;
+  background: var(--court-surface);
+  -webkit-overflow-scrolling: touch;
+}
+
+.weekly-table {
+  border-collapse: separate;
+  border-spacing: 0;
+  width: 100%;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 12.5px;
+}
+
+.weekly-table th,
+.weekly-table td {
+  padding: 9px 6px;
+  text-align: center;
+  min-width: 44px;
+  border-bottom: 1px solid var(--court-line);
+  color: var(--ink);
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.weekly-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.weekly-table th {
+  font-weight: 500;
+  color: var(--ink-faint);
+  background: var(--court-surface);
+  padding: 8px 6px;
+}
+
+.wk-h {
+  display: block;
+  font-size: 10px;
+  letter-spacing: 0.06em;
+}
+
+.wk-d {
+  display: block;
+  font-size: 9px;
+  color: var(--ink-faint);
+  font-weight: 400;
+}
+
+.weekly-table .sticky-name {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  text-align: left;
+  min-width: 112px;
+  background: var(--court-surface);
+  border-right: 1px solid var(--court-line);
+  font-family: 'Oswald', sans-serif;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.weekly-table .sticky-name .tn {
+  vertical-align: middle;
+}
+
+.mini-rank {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  margin-right: 8px;
+  border-radius: 50%;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 10px;
+  background: var(--court-surface-2);
+  color: var(--ink-dim);
+  vertical-align: middle;
+}
+
+.mini-rank.gold { background: var(--gold); color: var(--gold-text); }
+.mini-rank.silver { background: var(--silver); color: var(--silver-text); }
+.mini-rank.bronze { background: var(--bronze); color: var(--bronze-text); }
+
+.weekly-table td.empty {
+  color: var(--ink-faint);
+  font-weight: 400;
+}
+
+.weekly-table td.carry {
+  opacity: 0.45;
+}
+
+.weekly-table .season-col {
+  border-left: 1px solid var(--court-line);
+}
+
+.wk-rec {
+  display: block;
+  font-size: 9px;
+  font-weight: 400;
+  color: var(--ink-dim);
+}
+
+.weekly-note {
+  font-size: 11px;
+  color: var(--ink-faint);
+  margin: 10px 2px 0;
+}

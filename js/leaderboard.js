@@ -6,6 +6,10 @@ let SEASONS = [];
 let CURRENT_SEASON = "all";
 let PAST_CHAMPIONS = {};
 
+// 🔹 Leaderboard view: "standings" (default) or "weekly" (season views only)
+let VIEW = "standings";
+let RENDER_TOKEN = 0;
+
 // 🔹 Rank snapshot (baseline)
 let RANK_SNAPSHOT = {};
 
@@ -167,6 +171,28 @@ function getChampionBadges(playerId) {
  ********************/
 
 function renderLeaderboard() {
+  const isSeason = CURRENT_SEASON !== "all";
+  const toggle = document.getElementById("viewToggle");
+
+  // Weekly view only makes sense inside a season
+  if (!isSeason) VIEW = "standings";
+  if (toggle) toggle.classList.toggle("hidden", !isSeason);
+
+  document.getElementById("viewStandings")?.classList.toggle("active", VIEW === "standings");
+  document.getElementById("viewWeekly")?.classList.toggle("active", VIEW === "weekly");
+
+  if (VIEW === "weekly") renderWeekly();
+  else renderStandings();
+}
+
+function setView(view) {
+  if (VIEW === view) return;
+  VIEW = view;
+  renderLeaderboard();
+}
+
+function renderStandings() {
+  RENDER_TOKEN++; // cancels any in-flight weekly render
   leaderboardEl.innerHTML = "";
 
   STATS
@@ -207,6 +233,205 @@ function renderLeaderboard() {
       row.onclick = () => openPlayerModal(p);
       leaderboardEl.appendChild(row);
     });
+}
+
+/********************
+ * WEEKLY WIN % (season views)
+ ********************/
+
+const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+
+function weekStartKey(date) {
+  // Monday (local time) of the week containing `date`
+  const d = new Date(date);
+  const offset = (d.getDay() + 6) % 7;
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate() - offset).getTime();
+}
+
+function tournamentInSeason(t, season) {
+  // Prefer the explicit seasonId on the tournament when the API provides it
+  if (t.seasonId !== undefined && t.seasonId !== null && t.seasonId !== "") {
+    return Number(t.seasonId) === Number(season.seasonId);
+  }
+
+  // Fallback: season date range
+  const ts = new Date(t.date).getTime();
+  const start = new Date(season.startDate).getTime();
+  const end = new Date(season.endDate).getTime();
+  if (isNaN(ts)) return false;
+  if (!isNaN(start) && ts < start) return false;
+  if (!isNaN(end) && ts > end + 24 * 60 * 60 * 1000 - 1) return false;
+  return true;
+}
+
+// Returns { weeks: [{ label, date }], players: { [playerId]: [cell|null, ...] } }
+// cell = { played, w, l, cumW, cumGP, pct }  (pct = cumulative win % through that week)
+function buildWeeklyTrend(tournaments, season) {
+  const byWeek = new Map(); // weekKey -> { date, games: [] }
+
+  tournaments
+    .filter(t => tournamentInSeason(t, season))
+    .forEach(t => {
+      const key = weekStartKey(t.date);
+      if (!byWeek.has(key)) byWeek.set(key, { date: new Date(t.date), games: [] });
+      const wk = byWeek.get(key);
+      if (new Date(t.date) < wk.date) wk.date = new Date(t.date);
+
+      t.games.forEach(g => {
+        if (!g.winner) return; // completed games only (same rule as the backend stats)
+        wk.games.push(g);
+      });
+    });
+
+  const keys = [...byWeek.keys()].sort((a, b) => a - b);
+  const weeks = keys.map((k, i) => ({
+    label: `Wk ${i + 1}`,
+    date: byWeek.get(k).date
+  }));
+
+  const totals = {}; // running cumulative per player
+  const players = {};
+
+  keys.forEach((k, wi) => {
+    const weekRec = {}; // this week's W/L per player
+
+    byWeek.get(k).games.forEach(g => {
+      const winners = g.winner === 1 ? g.team1 : g.team2;
+      const losers = g.winner === 1 ? g.team2 : g.team1;
+      winners.forEach(p => { (weekRec[p] ??= { w: 0, l: 0 }).w++; });
+      losers.forEach(p => { (weekRec[p] ??= { w: 0, l: 0 }).l++; });
+    });
+
+    // Players seen so far (carry forward when they sit out a week)
+    Object.keys(weekRec).forEach(p => { totals[p] ??= { w: 0, gp: 0 }; });
+
+    Object.keys(totals).forEach(p => {
+      const rec = weekRec[p];
+      if (rec) {
+        totals[p].w += rec.w;
+        totals[p].gp += rec.w + rec.l;
+      }
+
+      players[p] ??= new Array(keys.length).fill(null);
+      players[p][wi] = {
+        played: !!rec,
+        w: rec ? rec.w : 0,
+        l: rec ? rec.l : 0,
+        cumW: totals[p].w,
+        cumGP: totals[p].gp,
+        pct: totals[p].gp ? totals[p].w / totals[p].gp : 0
+      };
+    });
+  });
+
+  return { weeks, players };
+}
+
+let WEEKLY_MODE = "cumulative"; // "cumulative" | "week"
+
+function setWeeklyMode(mode) {
+  WEEKLY_MODE = mode;
+  renderWeekly();
+}
+
+function heatStyle(pct) {
+  // green above 50%, red below; stronger colour the further from 50%
+  const strength = Math.min(1, Math.abs(pct - 0.5) * 2);
+  const alpha = (0.14 + strength * 0.5).toFixed(2);
+  const rgb = pct >= 0.5 ? "53,201,141" : "239,106,95";
+  return `background:rgba(${rgb},${alpha})`;
+}
+
+async function renderWeekly() {
+  const token = ++RENDER_TOKEN;
+  const season = SEASONS.find(s => Number(s.seasonId) === Number(CURRENT_SEASON));
+
+  leaderboardEl.innerHTML = `<p class="loading">Loading weekly trend…</p>`;
+
+  try {
+    await loadTournamentsIfNeeded();
+  } catch (e) {
+    if (token !== RENDER_TOKEN) return;
+    leaderboardEl.innerHTML = `<p class="muted">Couldn't load weekly data.</p>`;
+    return;
+  }
+
+  // A newer render (season switch / view switch) superseded this one
+  if (token !== RENDER_TOKEN) return;
+
+  if (!season) {
+    leaderboardEl.innerHTML = `<p class="muted">Season not found.</p>`;
+    return;
+  }
+
+  const { weeks, players } = buildWeeklyTrend(ALL_TOURNAMENTS, season);
+
+  if (!weeks.length) {
+    leaderboardEl.innerHTML = `<p class="muted">No games played this season yet.</p>`;
+    return;
+  }
+
+  // Same ordering as Standings
+  const ordered = STATS.slice().sort((a, b) =>
+    (b.winPct - a.winPct) ||
+    ((b.pf - b.pa) - (a.pf - a.pa)) ||
+    (b.wins - a.wins)
+  );
+
+  const fmtDate = d => d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  const isCum = WEEKLY_MODE === "cumulative";
+
+  const head = weeks.map(w =>
+    `<th><span class="wk-h">${w.label}</span><span class="wk-d">${fmtDate(w.date)}</span></th>`
+  ).join("");
+
+  const body = ordered.map((p, i) => {
+    const cells = players[p.playerId];
+    if (!cells) return "";
+
+    const name = PLAYERS[p.playerId] || `Player ${p.playerId}`;
+    const medal = i === 0 ? "gold" : i === 1 ? "silver" : i === 2 ? "bronze" : "";
+    const current = [...cells].reverse().find(Boolean);
+
+    const tds = cells.map(c => {
+      if (!c) return `<td class="empty">·</td>`;
+
+      if (isCum) {
+        return `<td style="${heatStyle(c.pct)}" class="${c.played ? "" : "carry"}">${(c.pct * 100).toFixed(0)}</td>`;
+      }
+
+      if (!c.played) return `<td class="empty">–</td>`;
+      const wp = c.w / (c.w + c.l);
+      return `<td style="${heatStyle(wp)}">${(wp * 100).toFixed(0)}<span class="wk-rec">${c.w}–${c.l}</span></td>`;
+    }).join("");
+
+    return `
+      <tr>
+        <td class="sticky-name"><span class="mini-rank ${medal}">${i + 1}</span><span class="tn">${name}</span></td>
+        ${tds}
+        <td class="season-col" style="${heatStyle(current.pct)}">${(current.pct * 100).toFixed(0)}</td>
+      </tr>`;
+  }).join("");
+
+  leaderboardEl.innerHTML = `
+    <div class="weekly-mode">
+      <button class="pill ${isCum ? "active" : ""}" onclick="setWeeklyMode('cumulative')">SEASON TO DATE</button>
+      <button class="pill ${!isCum ? "active" : ""}" onclick="setWeeklyMode('week')">THAT WEEK</button>
+    </div>
+    <div class="weekly-scroll">
+      <table class="weekly-table">
+        <thead><tr><th class="sticky-name">PLAYER</th>${head}<th class="season-col"><span class="wk-h">SEASON</span></th></tr></thead>
+        <tbody>${body}</tbody>
+      </table>
+    </div>
+    <p class="weekly-note">${isCum
+      ? "Win % through each week. Faded = didn't play that week."
+      : "Win % in that week's games only, with W–L underneath."}</p>
+  `;
+
+  // Open scrolled to the latest weeks
+  const scroller = leaderboardEl.querySelector(".weekly-scroll");
+  if (scroller) scroller.scrollLeft = scroller.scrollWidth;
 }
 
 /********************

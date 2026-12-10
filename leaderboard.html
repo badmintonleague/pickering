@@ -25,6 +25,11 @@
     </div>
   </header>
 
+  <div id="viewToggle" class="view-toggle hidden">
+    <button id="viewStandings" class="tab active" onclick="setView('standings')">STANDINGS</button>
+    <button id="viewWeekly" class="tab" onclick="setView('weekly')">WEEKLY</button>
+  </div>
+
   <main id="leaderboard">
     <p class="loading">Loading leaderboard…</p>
   </main>
