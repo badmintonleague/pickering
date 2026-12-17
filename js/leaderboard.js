@@ -10,8 +10,8 @@ let PAST_CHAMPIONS = {};
 let VIEW = "standings";
 let RENDER_TOKEN = 0;
 
-// 🔹 Rank snapshot (baseline)
-let RANK_SNAPSHOT = {};
+// 🔹 Rank movement baseline: standings as they were before the most recent league night
+let PREV_RANKS_CACHE = { key: null, ranks: {} };
 
 const leaderboardEl = document.getElementById("leaderboard");
 const menuBtn = document.getElementById("menuBtn");
@@ -47,7 +47,6 @@ menuBtn.onclick = () => menu.classList.toggle("hidden");
   renderLeaderboard();
 
   // 🔥 Background tasks (non-blocking)
-  loadRankSnapshot();
   prefetchTournaments();
 })();
 
@@ -124,29 +123,74 @@ function renderSeasonDropdown() {
 }
 
 /********************
- * RANK SNAPSHOT
+ * RANK MOVEMENT (vs. before the most recent league night)
  ********************/
 
-async function loadRankSnapshot() {
-  try {
-    const rows = await apiGet("getRankSnapshot"); // [{ playerId, rank }]
-    RANK_SNAPSHOT = {};
-    rows.forEach(r => {
-      RANK_SNAPSHOT[r.playerId] = r.rank;
+// Ranks as they stood before the latest league night that has completed games,
+// for the selected season (or all-time). Computed from the games themselves,
+// using the same ordering as the standings: win %, point diff, wins.
+function computePrevRanks(tournaments, season) {
+  const weeks = new Map(); // weekKey -> completed games
+
+  tournaments
+    .filter(t => !season || tournamentInSeason(t, season))
+    .forEach(t => {
+      const done = t.games.filter(g => g.winner);
+      if (!done.length) return;
+      const k = weekStartKey(t.date);
+      if (!weeks.has(k)) weeks.set(k, []);
+      weeks.get(k).push(...done);
     });
 
-    renderLeaderboard(); // 🔥 RE-RENDER WITH SNAPSHOT
-  } catch (e) {
-    console.warn("Rank snapshot unavailable");
-    RANK_SNAPSHOT = {};
-  }
+  const keys = [...weeks.keys()].sort((a, b) => a - b);
+  if (keys.length < 2) return {}; // no earlier league night to compare against
+
+  const latest = keys[keys.length - 1];
+  const stats = {};
+  const ensure = p => (stats[p] ??= { w: 0, gp: 0, pf: 0, pa: 0 });
+
+  keys.filter(k => k < latest).forEach(k => {
+    weeks.get(k).forEach(g => {
+      const s1 = Number(g.scoreTeam1);
+      const s2 = Number(g.scoreTeam2);
+      g.team1.forEach(p => { const r = ensure(p); r.gp++; r.pf += s1; r.pa += s2; if (g.winner === 1) r.w++; });
+      g.team2.forEach(p => { const r = ensure(p); r.gp++; r.pf += s2; r.pa += s1; if (g.winner === 2) r.w++; });
+    });
+  });
+
+  const ranked = Object.keys(stats).map(id => {
+    const r = stats[id];
+    return {
+      id,
+      winPct: Math.round((r.gp ? r.w / r.gp : 0) * 1000) / 1000, // same rounding as the stats sheet
+      pd: r.pf - r.pa,
+      wins: r.w
+    };
+  }).sort((a, b) => (b.winPct - a.winPct) || (b.pd - a.pd) || (b.wins - a.wins));
+
+  const ranks = {};
+  ranked.forEach((r, i) => { ranks[r.id] = i + 1; });
+  return ranks;
 }
 
+function getPrevRanks() {
+  if (!ALL_TOURNAMENTS) return null; // still loading
+
+  const key = `${CURRENT_SEASON}|${TOURNAMENTS_LOADED_AT}`;
+  if (PREV_RANKS_CACHE.key !== key) {
+    const season = CURRENT_SEASON === "all"
+      ? null
+      : SEASONS.find(s => Number(s.seasonId) === Number(CURRENT_SEASON)) || { seasonId: CURRENT_SEASON };
+    PREV_RANKS_CACHE = { key, ranks: computePrevRanks(ALL_TOURNAMENTS, season) };
+  }
+  return PREV_RANKS_CACHE.ranks;
+}
 
 function getRankChange(playerId, currentRank) {
-  const prevRank = RANK_SNAPSHOT[playerId];
+  const prev = getPrevRanks();
+  const prevRank = prev ? prev[playerId] : undefined;
 
-  // ✅ Correct existence check
+  // No earlier league night, or player is new since then
   if (prevRank === undefined) {
     return { text: "—", cls: "rank-same" };
   }
@@ -496,6 +540,7 @@ function prefetchTournaments() {
     .then(data => {
       ALL_TOURNAMENTS = data;
       TOURNAMENTS_LOADED_AT = Date.now();
+      if (VIEW === "standings") renderLeaderboard(); // fill in rank arrows
     })
     .catch(err => {
       console.warn("Background tournament prefetch failed", err);
