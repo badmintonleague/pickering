@@ -19,27 +19,131 @@ async function getTournamentsCached(force = false) {
 }
 
 /****************
+ * SPEED HELPERS
+ * - rankings (only used for win odds) are cached, not re-fetched on every render
+ * - writes run through one queue (the backend takes a lock per write)
+ * - saves / complete / cancel update the screen immediately, then sync in the background
+ ****************/
+
+let RANKINGS_CACHE = null;
+
+async function getRankingsStats(force = false) {
+  if (RANKINGS_CACHE && !force) return RANKINGS_CACHE;
+
+  const rows = await apiGet("getRankings");
+  const byId = {};
+  rows.forEach(r => (byId[r.playerId] = r));
+  RANKINGS_CACHE = byId;
+  return byId;
+}
+
+let WRITE_QUEUE = Promise.resolve();
+let PENDING_OPS = 0;   // writes not yet confirmed by the server
+let MUTATION_SEQ = 0;  // bumped on every local (optimistic) change
+let LAST_ACTIVE_COUNT = 0;
+
+function enqueueWrite(fn) {
+  const run = WRITE_QUEUE.then(fn);
+  WRITE_QUEUE = run.catch(() => {}); // a failure must not block later writes
+  return run;
+}
+
+function refreshEyebrow() {
+  const eyebrow = document.getElementById("tournamentsEyebrow");
+  if (!eyebrow) return;
+
+  eyebrow.textContent = PENDING_OPS > 0
+    ? "SAVING…"
+    : LAST_ACTIVE_COUNT === 0
+      ? "NO ACTIVE MATCHES"
+      : `${LAST_ACTIVE_COUNT} ACTIVE ${LAST_ACTIVE_COUNT === 1 ? "MATCH" : "MATCHES"}`;
+}
+
+// Warn before leaving the page while something is still saving
+window.addEventListener("beforeunload", e => {
+  if (PENDING_OPS > 0) {
+    e.preventDefault();
+    e.returnValue = "";
+  }
+});
+
+// Pull fresh data from the server, unless local changes happened meanwhile
+// (a later sync will pick things up once all writes have landed).
+async function syncFromServer() {
+  if (PENDING_OPS > 0) return;
+
+  const seq = MUTATION_SEQ;
+  const fresh = await apiGet("getTournaments");
+
+  if (PENDING_OPS > 0 || seq !== MUTATION_SEQ) return;
+
+  TOURNAMENT_CACHE = fresh;
+  render({ silent: true });
+
+  // stats changed on the server; refresh odds data for the next render
+  getRankingsStats(true).catch(() => {});
+}
+
+// Same ordering the backend uses to pick the "current" game
+function localCurrentGame(t) {
+  let next = null;
+  let max = 0;
+
+  t.games.forEach(g => {
+    max = Math.max(max, Number(g.gameNumber));
+    const a = Number(g.scoreTeam1) || 0;
+    const b = Number(g.scoreTeam2) || 0;
+    if (a === 0 && b === 0 && (next === null || g.gameNumber < next)) next = g.gameNumber;
+  });
+
+  return next === null ? max + 1 : next;
+}
+
+// Optimistic write: apply locally now, send in the background, roll back on failure
+async function optimisticWrite({ apply, undo, send, failMessage }) {
+  MUTATION_SEQ++;
+  apply();
+  render({ silent: true });
+
+  PENDING_OPS++;
+  refreshEyebrow();
+
+  try {
+    const res = await enqueueWrite(send);
+    if (res && res.error) throw new Error(res.error);
+  } catch (err) {
+    console.error(err);
+    MUTATION_SEQ++;
+    undo();
+    render({ silent: true });
+    alert(failMessage);
+  } finally {
+    PENDING_OPS--;
+    refreshEyebrow();
+  }
+
+  syncFromServer().catch(err => console.warn("Background sync failed", err));
+}
+
+/****************
  * RENDER PAGE
  ****************/
 
-async function render() {
-  // ✅ FIX #1: instant UI paint
-  container.innerHTML = `
-    <button class="start-btn">+ Start New Tournament</button>
-    <p class="loading">Loading tournaments…</p>
-  `;
+async function render({ silent = false } = {}) {
+  // ✅ FIX #1: instant UI paint (skipped for silent re-renders so nothing flashes)
+  if (!silent) {
+    container.innerHTML = `
+      <button class="start-btn">+ Start New Tournament</button>
+      <p class="loading">Loading tournaments…</p>
+    `;
+  }
 
-  // load in parallel
-  const playersPromise = loadPlayers();
-  const tournamentsPromise = getTournamentsCached();
-  const rankingsPromise = apiGet("getRankings");
-
-  const players = await playersPromise;
-  const data = await tournamentsPromise;
-  const rankings = await rankingsPromise;
-
-  const statsById = {};
-  rankings.forEach(r => (statsById[r.playerId] = r));
+  // load in parallel; players/tournaments/rankings are cached after the first load
+  const [players, data, statsById] = await Promise.all([
+    loadPlayers(),
+    getTournamentsCached(),
+    getRankingsStats().catch(() => ({})) // odds are optional; never block the page on them
+  ]);
 
   container.innerHTML = "";
 
@@ -52,12 +156,8 @@ async function render() {
 
   const active = data.filter(t => t.status === "active");
 
-  const eyebrow = document.getElementById("tournamentsEyebrow");
-  if (eyebrow) {
-    eyebrow.textContent = active.length === 0
-      ? "NO ACTIVE MATCHES"
-      : `${active.length} ACTIVE ${active.length === 1 ? "MATCH" : "MATCHES"}`;
-  }
+  LAST_ACTIVE_COUNT = active.length;
+  refreshEyebrow();
 
   if (active.length === 0) {
     const msg = document.createElement("p");
@@ -353,16 +453,19 @@ async function createTournament() {
   }
 
   try {
-    const res = await apiPost({
+    // queue behind any scores still saving (the backend locks per write)
+    const res = await enqueueWrite(() => apiPost({
       action: "startTournament",
       playerIds
-    });
+    }));
 
     if (res.error) throw new Error(res.error);
 
+    // fetch the new schedule first, then swap it in with no loading flash
+    MUTATION_SEQ++;
+    TOURNAMENT_CACHE = await apiGet("getTournaments");
     closeStartModal();
-    await getTournamentsCached(true);
-    await render();
+    render({ silent: true });
 
   } catch (err) {
     console.error(err);
@@ -376,30 +479,50 @@ async function createTournament() {
  ****************/
 
 async function saveScore() {
-  const btn = document.getElementById("saveScoreBtn");
+  const { tournamentId, gameNumber, scoreA, scoreB } = CURRENT;
 
-  btn.disabled = true;
-  btn.innerText = "Saving…";
+  const t = TOURNAMENT_CACHE.find(x => x.tournamentId === tournamentId);
+  const g = t && t.games.find(x => x.gameNumber === gameNumber);
 
-  try {
-    await apiPost({
-      action: "submitScore",
-      tournamentId: CURRENT.tournamentId,
-      gameNumber: CURRENT.gameNumber,
-      scoreTeam1: CURRENT.scoreA,
-      scoreTeam2: CURRENT.scoreB
-    });
-
-    closeModal();
-    await getTournamentsCached(true);
-    await render();
-
-  } catch (err) {
-    console.error(err);
-    alert("Failed to save score.");
-    btn.disabled = false;
-    btn.innerText = "Save Score";
+  if (!g) {
+    alert("Couldn't find that game. Please refresh.");
+    return;
   }
+
+  const prev = {
+    scoreTeam1: g.scoreTeam1,
+    scoreTeam2: g.scoreTeam2,
+    winner: g.winner,
+    currentGame: t.currentGame
+  };
+
+  closeModal(); // the score shows on screen right away; saving continues in the background
+
+  optimisticWrite({
+    apply: () => {
+      g.scoreTeam1 = scoreA;
+      g.scoreTeam2 = scoreB;
+      g.winner = scoreA > scoreB ? 1 : 2; // same rule as the backend
+      t.currentGame = localCurrentGame(t);
+    },
+    undo: () => {
+      // only roll back if nothing newer was entered for this game meanwhile
+      if (g.scoreTeam1 === scoreA && g.scoreTeam2 === scoreB) {
+        g.scoreTeam1 = prev.scoreTeam1;
+        g.scoreTeam2 = prev.scoreTeam2;
+        g.winner = prev.winner;
+        t.currentGame = localCurrentGame(t);
+      }
+    },
+    send: () => apiPost({
+      action: "submitScore",
+      tournamentId,
+      gameNumber,
+      scoreTeam1: scoreA,
+      scoreTeam2: scoreB
+    }),
+    failMessage: `Couldn't save Game ${gameNumber}. The score was reverted, so please try again.`
+  });
 }
 
 function openScoreModal(tournament, game, team1, team2) {
@@ -466,57 +589,37 @@ function closeCancelModal() {
 
 
 
-async function confirmCompleteTournament() {
-  const btn = document.querySelector("#completeModal .success-btn");
+function confirmCompleteTournament() {
+  const tournamentId = CURRENT.completeTournamentId;
+  const t = TOURNAMENT_CACHE.find(x => x.tournamentId === tournamentId);
+  if (!t) return;
 
-  // ✅ instant UI feedback
-  btn.disabled = true;
-  btn.innerText = "Completing…";
+  const prevStatus = t.status;
+  closeCompleteModal();
 
-  try {
-    await apiPost({
-      action: "completeTournament",
-      tournamentId: CURRENT.completeTournamentId
-    });
-
-    closeCompleteModal();
-    location.reload();
-
-  } catch (err) {
-    console.error(err);
-    alert("Failed to complete tournament.");
-
-    // ❌ restore UI on failure
-    btn.disabled = false;
-    btn.innerText = "Complete Tournament";
-  }
+  optimisticWrite({
+    apply: () => { t.status = "complete"; },
+    undo: () => { t.status = prevStatus; },
+    send: () => apiPost({ action: "completeTournament", tournamentId }),
+    failMessage: "Couldn't complete the tournament. It was restored, so please try again."
+  });
 }
 
 
-async function confirmCancelTournament() {
-  const btn = document.querySelector("#cancelModal .danger-btn");
+function confirmCancelTournament() {
+  const tournamentId = CURRENT.cancelTournamentId;
+  const t = TOURNAMENT_CACHE.find(x => x.tournamentId === tournamentId);
+  if (!t) return;
 
-  // ✅ instant UI feedback
-  btn.disabled = true;
-  btn.innerText = "Cancelling…";
+  const prevStatus = t.status;
+  closeCancelModal();
 
-  try {
-    await apiPost({
-      action: "cancelTournament",
-      tournamentId: CURRENT.cancelTournamentId
-    });
-
-    closeCancelModal();
-    location.reload();
-
-  } catch (err) {
-    console.error(err);
-    alert("Failed to cancel tournament.");
-
-    // ❌ restore UI on failure
-    btn.disabled = false;
-    btn.innerText = "Cancel Tournament";
-  }
+  optimisticWrite({
+    apply: () => { t.status = "deleted"; },
+    undo: () => { t.status = prevStatus; },
+    send: () => apiPost({ action: "cancelTournament", tournamentId }),
+    failMessage: "Couldn't cancel the tournament. It was restored, so please try again."
+  });
 }
 
 
