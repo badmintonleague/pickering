@@ -207,6 +207,18 @@ function getRankChange(playerId, currentRank) {
 function getChampionBadges(playerId) {
   const m = PAST_CHAMPIONS[playerId];
   if (!m) return "";
+
+  // Newer API: one entry per medal, oldest season first -> show them in that order
+  if (Array.isArray(m.medals) && m.medals.length) {
+    const icon = { 1: "🥇", 2: "🥈", 3: "🥉" };
+    return m.medals
+      .slice()
+      .sort((a, b) => a.seasonId - b.seasonId)
+      .map(x => icon[x.rank] || "")
+      .join("");
+  }
+
+  // Older API: counts only (grouped gold, silver, bronze)
   return "🥇".repeat(m.gold) + "🥈".repeat(m.silver) + "🥉".repeat(m.bronze);
 }
 
