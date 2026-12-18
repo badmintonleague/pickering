@@ -555,7 +555,15 @@ function renderMatchupStats(playerId) {
   const partners = {};
   const opponents = {};
 
-  ALL_TOURNAMENTS.forEach(t => {
+  // Follow the selected season (or all-time), same as the rest of the page
+  const season = CURRENT_SEASON === "all"
+    ? null
+    : SEASONS.find(s => Number(s.seasonId) === Number(CURRENT_SEASON)) || { seasonId: CURRENT_SEASON };
+  const scopeLabel = season ? (season.name || "This season") : "All-time";
+
+  ALL_TOURNAMENTS
+    .filter(t => !season || tournamentInSeason(t, season))
+    .forEach(t => {
     t.games.forEach(g => {
       if (
         !Number.isFinite(g.scoreTeam1) ||
@@ -625,7 +633,8 @@ function renderMatchupStats(playerId) {
     .sort((a, b) => b.pct - a.pct)
     .slice(0, 3);
 
-  let html = `<h3 class="partners-title">Favourite Partners</h3>`;
+  let html = `<p class="muted">Showing: ${scopeLabel}</p>`;
+  html += `<h3 class="partners-title">Favourite Partners</h3>`;
 
   html += topPartners.length
     ? topPartners.map(p => `
